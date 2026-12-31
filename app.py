@@ -3,334 +3,548 @@ import streamlit as st
 from transformers import pipeline
 import time
 
-# ==================================================
+# =========================================================
 # 1. PAGE CONFIGURATION
-# ==================================================
+# =========================================================
 
 st.set_page_config(
-    page_title="NeuralLab | AI Text Intelligence",
+    page_title="NeuralLab | AI Studio",
     page_icon="🧠",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="expanded"
 )
 
-
-# ==================================================
-# 2. MODEL LOADER
-# ==================================================
+# =========================================================
+# 2. MODEL LOADERS
+# =========================================================
 
 @st.cache_resource(show_spinner=False)
 def load_sentiment_model():
     return pipeline(
-        task="sentiment-analysis",
+        "sentiment-analysis",
         model="distilbert/distilbert-base-uncased-finetuned-sst-2-english",
         framework="pt"
     )
 
 
-# ==================================================
-# 3. CUSTOM CSS STYLING
-# ==================================================
+@st.cache_resource(show_spinner=False)
+def load_zero_shot_model():
+    return pipeline(
+        "zero-shot-classification",
+        model="valhalla/distilbart-mnli-12-1",
+        framework="pt"
+    )
+
+
+# =========================================================
+# 3. CUSTOM CSS
+# =========================================================
 
 st.markdown("""
 <style>
 
-/* Main background */
-.stApp {
-    background: #0b1020;
-    color: #f8fafc;
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+html, body, [class*="css"] {
+    font-family: 'Inter', sans-serif;
 }
 
-/* Main container */
+.stApp {
+    background: #080d1b;
+    color: #f5f7ff;
+}
+
+[data-testid="stSidebar"] {
+    background: #11182b;
+    border-right: 1px solid #26314b;
+}
+
+[data-testid="stSidebar"] * {
+    color: #e5eaff;
+}
+
 .block-container {
     padding-top: 2rem;
-    max-width: 1200px;
+    padding-bottom: 3rem;
+    max-width: 1450px;
 }
 
-/* Hero section */
-.hero {
-    background: linear-gradient(135deg, #202b52, #38265f);
-    padding: 30px;
-    border-radius: 18px;
-    margin-bottom: 25px;
+.hero-card {
+    background: linear-gradient(120deg, #202b59, #42266e);
+    border: 1px solid #51458b;
+    border-radius: 22px;
+    padding: 48px 45px;
+    margin-bottom: 32px;
+    box-shadow: 0 12px 35px rgba(0,0,0,0.2);
 }
 
-.hero h1 {
+.hero-tag {
+    color: #c4b5fd;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    margin-bottom: 20px;
+}
+
+.hero-card h1 {
     font-size: 42px;
-    color: #ffffff !important;
+    font-weight: 800;
+    color: white;
+    margin: 0 0 14px 0;
 }
 
-.hero p {
-    color: #cbd5e1 !important;
-    font-size: 17px;
+.hero-card p {
+    font-size: 16px;
+    line-height: 1.8;
+    color: #d5d9f5;
+    margin: 0;
 }
 
-/* Text area */
-.stTextArea textarea {
-    background-color: #151e35 !important;
-    color: #ffffff !important;
-    border: 1px solid #475569 !important;
-    border-radius: 10px !important;
-    caret-color: #a78bfa !important;
+.section-title {
+    font-size: 23px;
+    font-weight: 750;
+    color: #f5f7ff;
+    margin-top: 25px;
+    margin-bottom: 5px;
 }
 
-/* Text input */
-.stTextInput input {
-    background-color: #151e35 !important;
-    color: #ffffff !important;
-    border: 1px solid #475569 !important;
-    caret-color: #a78bfa !important;
+.section-subtitle {
+    color: #9ba9c9;
+    font-size: 13px;
+    margin-bottom: 22px;
 }
 
-/* Placeholder */
-.stTextArea textarea::placeholder,
-.stTextInput input::placeholder {
-    color: #94a3b8 !important;
-    opacity: 1 !important;
+.metric-card {
+    background: #151e34;
+    border: 1px solid #293654;
+    padding: 24px;
+    border-radius: 17px;
+    min-height: 125px;
 }
 
-/* Labels */
-.stTextArea label,
-.stTextInput label,
-.stSelectbox label {
-    color: #e2e8f0 !important;
+.metric-value {
+    font-size: 27px;
+    font-weight: 800;
+    color: #a78bfa;
+    margin-bottom: 12px;
 }
 
-/* Dropdown */
-div[data-baseweb="select"] {
-    background-color: #151e35 !important;
+.metric-label {
+    font-size: 11px;
+    color: #9ba9c9;
+    letter-spacing: 1px;
+    font-weight: 600;
 }
 
-div[data-baseweb="select"] * {
-    color: #ffffff !important;
+.workspace-card {
+    background: #151e34;
+    border: 1px solid #293654;
+    border-radius: 18px;
+    padding: 25px;
+    margin-top: 15px;
 }
 
-/* Metrics */
-div[data-testid="stMetric"] {
-    background: #151e35;
-    padding: 18px;
-    border-radius: 12px;
-    border: 1px solid #293653;
+.result-card {
+    background: #18233c;
+    border: 1px solid #39476a;
+    border-radius: 16px;
+    padding: 25px;
+    margin-top: 25px;
 }
 
-/* Buttons */
-.stButton button {
-    background: linear-gradient(135deg, #6366f1, #9333ea);
-    color: white !important;
+.result-heading {
+    color: #a78bfa;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    margin-bottom: 15px;
+}
+
+.result-value {
+    font-size: 30px;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.info-card {
+    background: #151e34;
+    border: 1px solid #293654;
+    padding: 20px;
+    border-radius: 14px;
+}
+
+.stButton > button {
+    background: linear-gradient(90deg, #7656e8, #9b5de5);
+    color: white;
     border: none;
     border-radius: 10px;
-    font-weight: 600;
-    padding: 12px;
+    padding: 12px 25px;
+    font-weight: 700;
+    width: 100%;
+    transition: 0.2s;
 }
 
-.stButton button:hover {
-    border: 1px solid #a78bfa;
+.stButton > button:hover {
+    background: linear-gradient(90deg, #6243d4, #8545d2);
+    border: none;
+    color: white;
+    transform: translateY(-2px);
 }
 
-/* General text */
-.stMarkdown,
-.stCaption {
-    color: #e2e8f0;
+.stTextArea textarea,
+.stTextInput input {
+    background: #0d1528 !important;
+    color: white !important;
+    border: 1px solid #34415e !important;
+    border-radius: 10px !important;
+}
+
+.stTextArea textarea:focus,
+.stTextInput input:focus {
+    border-color: #9875f5 !important;
+    box-shadow: 0 0 0 1px #9875f5 !important;
+}
+
+.stProgress > div > div > div > div {
+    background: #9875f5;
+}
+
+.footer {
+    text-align: center;
+    color: #7785a5;
+    font-size: 12px;
+    padding: 35px 0 10px 0;
 }
 
 </style>
 """, unsafe_allow_html=True)
 
 
-# ==================================================
-# 4. SIDEBAR NAVIGATION
-# ==================================================
+# =========================================================
+# 4. SIDEBAR
+# =========================================================
 
-st.sidebar.title("🧠 NeuralLab")
-st.sidebar.caption("AI Text Intelligence Studio")
+with st.sidebar:
 
-task = st.sidebar.selectbox(
-    "Select an AI task",
-    [
-        "Sentiment Analysis",
-        "Zero-shot Classification",
-        "Text Summarization",
-        "Multilingual Translation"
-    ]
-)
+    st.markdown("""
+    <div style="padding: 20px 0 25px 0;">
+        <h2 style="margin-bottom:0;">🧠 NeuralLab</h2>
+        <p style="color:#8999bd; font-size:11px; letter-spacing:1px;">
+            AI TEXT INTELLIGENCE STUDIO
+        </p>
+    </div>
+    """, unsafe_allow_html=True)
 
-st.sidebar.divider()
+    st.divider()
 
-st.sidebar.info(
-    "Powered by Hugging Face Transformers"
-)
+    st.markdown("### WORKSPACE")
+
+    task = st.radio(
+        "Select AI Task",
+        [
+            "Sentiment Analysis",
+            "Zero-shot Classification",
+            "Text Summarization",
+            "Multilingual Translation"
+        ],
+        label_visibility="collapsed"
+    )
+
+    st.divider()
+
+    st.markdown("### PLATFORM")
+
+    st.markdown("""
+    ⚡ Hugging Face Transformers
+
+    🔥 PyTorch Engine
+
+    💻 Local Execution
+    """)
+
+    st.divider()
+
+    st.caption("NeuralLab v1.0")
 
 
-# ==================================================
-# 5. MAIN HEADER
-# ==================================================
+# =========================================================
+# 5. HERO SECTION
+# =========================================================
 
 st.markdown("""
-<div class="hero">
-    <h1>NeuralLab</h1>
-    <p>Explore. Experiment. Understand AI.</p>
+<div class="hero-card">
+    <div class="hero-tag">✦ AI EXPERIMENTATION WORKSPACE</div>
+    <h1>Intelligence starts here.</h1>
     <p>
-        Experiment with pretrained Transformer models
-        through a unified NLP workspace.
+        Explore powerful Natural Language Processing models.<br>
+        Analyze, classify and understand text using pretrained AI.
     </p>
 </div>
 """, unsafe_allow_html=True)
 
 
-# ==================================================
-# 6. DASHBOARD METRICS
-# ==================================================
+# =========================================================
+# 6. DASHBOARD OVERVIEW
+# =========================================================
+
+st.markdown(
+    '<div class="section-title">Workspace Overview</div>',
+    unsafe_allow_html=True
+)
+
+st.markdown(
+    '<div class="section-subtitle">Your AI experimentation environment at a glance.</div>',
+    unsafe_allow_html=True
+)
 
 col1, col2, col3 = st.columns(3)
 
-col1.metric("AI Tasks", "04")
-col2.metric("Model Framework", "Transformers")
-col3.metric("Execution", "Local")
+with col1:
+    st.markdown("""
+    <div class="metric-card">
+        <div class="metric-value">04</div>
+        <div class="metric-label">AVAILABLE AI TASKS</div>
+    </div>
+    """, unsafe_allow_html=True)
 
-st.divider()
+with col2:
+    st.markdown("""
+    <div class="metric-card">
+        <div class="metric-value">02</div>
+        <div class="metric-label">IMPLEMENTED PIPELINES</div>
+    </div>
+    """, unsafe_allow_html=True)
+
+with col3:
+    st.markdown("""
+    <div class="metric-card">
+        <div class="metric-value">LOCAL</div>
+        <div class="metric-label">EXECUTION ENVIRONMENT</div>
+    </div>
+    """, unsafe_allow_html=True)
 
 
-# ==================================================
-# 7. NLP TASK INTERFACE
-# ==================================================
+# =========================================================
+# 7. AI WORKSPACE
+# =========================================================
 
-st.subheader(f"🔬 {task}")
-
-text_input = st.text_area(
-    "Enter your text",
-    placeholder="Type or paste your text here...",
-    height=180
+st.markdown(
+    '<div class="section-title">AI Workspace</div>',
+    unsafe_allow_html=True
 )
 
+st.markdown(
+    '<div class="section-subtitle">Select a task and provide your input to begin.</div>',
+    unsafe_allow_html=True
+)
 
-# ==================================================
-# 8. TASK-SPECIFIC INPUTS
-# ==================================================
+with st.container(border=True):
 
-labels = ""
+    if task == "Sentiment Analysis":
 
-if task == "Zero-shot Classification":
+        st.subheader("💬 Sentiment Analysis")
 
-    labels = st.text_input(
-        "Enter categories separated by commas",
-        placeholder="Technology, Sports, Education"
-    )
+        st.write(
+            "Determine whether a given sentence expresses a positive or negative sentiment."
+        )
 
-elif task == "Multilingual Translation":
+        user_text = st.text_area(
+            "Enter your text",
+            placeholder="Example: I really enjoyed learning artificial intelligence today!",
+            height=150,
+            key="sentiment_input"
+        )
 
-    st.caption(
-        "Translation powered by the mBART-50 model."
-    )
+        if st.button("⚡ Execute AI Pipeline", key="sentiment_button"):
 
-
-# ==================================================
-# 9. RUN NLP PIPELINE
-# ==================================================
-
-if st.button("🚀 Run Pipeline", use_container_width=True):
-
-    if not text_input.strip():
-
-        st.warning("Please enter some text first.")
-
-    elif task == "Sentiment Analysis":
-
-        try:
-
-            with st.spinner("Loading model and analyzing text..."):
-
-                model = load_sentiment_model()
-
-                start_time = time.time()
-
-                result = model(text_input)
-
-                end_time = time.time()
-
-                prediction = result[0]["label"]
-                confidence = result[0]["score"]
-
-                inference_time = end_time - start_time
-
-            st.divider()
-
-            st.subheader("📊 Inference Report")
-
-            if prediction == "POSITIVE":
-
-                st.success("Prediction: POSITIVE 😊")
+            if not user_text.strip():
+                st.warning("Please enter some text first.")
 
             else:
+                try:
+                    with st.spinner("Analyzing sentiment using DistilBERT..."):
 
-                st.error("Prediction: NEGATIVE 😞")
+                        model = load_sentiment_model()
+                        result = model(user_text)[0]
 
-            col1, col2 = st.columns(2)
+                    label = result["label"]
+                    score = result["score"]
 
-            col1.metric(
-                "Confidence Score",
-                f"{confidence * 100:.2f}%"
-            )
+                    st.success("Analysis completed successfully!")
 
-            col2.metric(
-                "Inference Time",
-                f"{inference_time:.2f} seconds"
-            )
+                    st.markdown("""
+                    <div class="result-card">
+                        <div class="result-heading">PREDICTION RESULT</div>
+                    """, unsafe_allow_html=True)
 
-            st.write("Model Confidence")
+                    st.markdown(
+                        f'<div class="result-value">{label}</div>',
+                        unsafe_allow_html=True
+                    )
 
-            st.progress(confidence)
+                    st.progress(float(score))
 
-            with st.expander("🔍 Model Information"):
+                    st.write(f"Confidence Score: **{score * 100:.2f}%**")
 
-                st.write("**Task:** Sentiment Analysis")
+                    st.markdown("</div>", unsafe_allow_html=True)
 
-                st.write("**Architecture:** DistilBERT")
+                    with st.expander("Model Information"):
+                        st.write("Model: DistilBERT")
+                        st.write("Task: Sentiment Analysis")
+                        st.write("Framework: PyTorch")
+                        st.write("Library: Hugging Face Transformers")
 
-                st.write("**Framework:** Hugging Face Transformers")
+                except Exception as e:
+                    st.error("Unable to execute the sentiment model.")
+                    st.code(str(e))
 
-                st.write(
-                    "**Model:** distilbert/distilbert-base-uncased-finetuned-sst-2-english"
-                )
-
-                st.write("**Execution:** PyTorch")
-
-        except Exception as e:
-
-            st.error("Unable to load or execute the AI model.")
-
-            st.write("Error details:")
-
-            st.code(str(e))
-
-            st.info(
-                "Check your internet connection and model download status."
-            )
 
     elif task == "Zero-shot Classification":
 
-        st.info(
-            "Zero-shot Classification pipeline is coming soon!"
+        st.subheader("🎯 Zero-shot Classification")
+
+        st.write(
+            "Classify text into user-defined categories without task-specific training."
         )
+
+        user_text = st.text_area(
+            "Enter your text",
+            placeholder="Example: India won the cricket world cup after an exciting final match.",
+            height=130,
+            key="zero_text"
+        )
+
+        categories = st.text_input(
+            "Candidate Categories",
+            placeholder="Sports, Politics, Technology, Education"
+        )
+
+        if st.button("⚡ Execute AI Pipeline", key="zero_button"):
+
+            if not user_text.strip():
+                st.warning("Please enter some text first.")
+
+            elif not categories.strip():
+                st.warning("Please enter at least two categories.")
+
+            else:
+
+                candidate_labels = [
+                    item.strip()
+                    for item in categories.split(",")
+                    if item.strip()
+                ]
+
+                if len(candidate_labels) < 2:
+                    st.warning("Enter at least two categories.")
+
+                elif len(set(candidate_labels)) != len(candidate_labels):
+                    st.warning("Please remove duplicate categories.")
+
+                else:
+
+                    try:
+                        with st.spinner("Classifying text using DistilBART..."):
+
+                            model = load_zero_shot_model()
+
+                            result = model(
+                                user_text,
+                                candidate_labels=candidate_labels
+                            )
+
+                        st.success("Classification completed successfully!")
+
+                        st.markdown("""
+                        <div class="result-card">
+                            <div class="result-heading">TOP PREDICTION</div>
+                        """, unsafe_allow_html=True)
+
+                        st.markdown(
+                            f'<div class="result-value">{result["labels"][0]}</div>',
+                            unsafe_allow_html=True
+                        )
+
+                        st.write(
+                            f'Confidence: **{result["scores"][0] * 100:.2f}%**'
+                        )
+
+                        st.markdown("</div>", unsafe_allow_html=True)
+
+                        st.markdown("### Category Confidence")
+
+                        for label, score in zip(
+                            result["labels"],
+                            result["scores"]
+                        ):
+
+                            st.write(f"**{label}** — {score * 100:.2f}%")
+                            st.progress(float(score))
+
+                        with st.expander("Model Information"):
+                            st.write("Model: DistilBART MNLI")
+                            st.write("Task: Zero-shot Classification")
+                            st.write("Framework: PyTorch")
+                            st.write("Library: Hugging Face Transformers")
+
+                    except Exception as e:
+                        st.error("Unable to execute the classification model.")
+                        st.code(str(e))
+
 
     elif task == "Text Summarization":
 
-        st.info(
-            "Text Summarization pipeline is coming soon!"
+        st.subheader("📝 Text Summarization")
+
+        st.write(
+            "Generate a shorter version of long text while retaining its important information."
         )
+
+        st.text_area(
+            "Enter your text",
+            placeholder="Paste a paragraph or article here...",
+            height=160,
+            key="summary_input"
+        )
+
+        st.info(
+            "This pipeline is planned for the next development stage."
+        )
+
 
     elif task == "Multilingual Translation":
 
+        st.subheader("🌍 Multilingual Translation")
+
+        st.write(
+            "Translate text between multiple languages using pretrained language models."
+        )
+
+        st.text_area(
+            "Enter your text",
+            placeholder="Enter the text you want to translate...",
+            height=130,
+            key="translation_input"
+        )
+
+        st.selectbox(
+            "Target Language",
+            ["Hindi", "French", "Spanish", "German", "English"]
+        )
+
         st.info(
-            "mBART-50 Translation pipeline is coming soon!"
+            "This pipeline is planned for the next development stage."
         )
 
 
-# ==================================================
-# 10. FOOTER
-# ==================================================
+# =========================================================
+# 8. FOOTER
+# =========================================================
 
-st.divider()
-
-st.caption(
-    "NeuralLab | AI Text Intelligence Studio | "
-    "Built with Python, Streamlit and Hugging Face Transformers"
-)
+st.markdown("""
+<div class="footer">
+    <p>NEURALLAB AI TEXT INTELLIGENCE STUDIO</p>
+    <p>Powered by Hugging Face Transformers & PyTorch</p>
+    <p>Built for learning, experimentation and innovation.</p>
+</div>
+""", unsafe_allow_html=True)
