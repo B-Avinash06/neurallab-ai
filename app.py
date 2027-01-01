@@ -1,7 +1,12 @@
 
 import streamlit as st
-from transformers import pipeline
-import time
+import torch
+from transformers import (
+    pipeline,
+    AutoTokenizer,
+    AutoModelForSeq2SeqLM
+)
+
 
 # =========================================================
 # 1. PAGE CONFIGURATION
@@ -14,6 +19,7 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
+
 # =========================================================
 # 2. MODEL LOADERS
 # =========================================================
@@ -22,8 +28,7 @@ st.set_page_config(
 def load_sentiment_model():
     return pipeline(
         "sentiment-analysis",
-        model="distilbert/distilbert-base-uncased-finetuned-sst-2-english",
-        framework="pt"
+        model="distilbert/distilbert-base-uncased-finetuned-sst-2-english"
     )
 
 
@@ -31,9 +36,30 @@ def load_sentiment_model():
 def load_zero_shot_model():
     return pipeline(
         "zero-shot-classification",
-        model="valhalla/distilbart-mnli-12-1",
-        framework="pt"
+        model="valhalla/distilbart-mnli-12-1"
     )
+
+
+@st.cache_resource(show_spinner=False)
+def load_summarization_model():
+    return pipeline(
+        "text-generation",
+        model="Qwen/Qwen2.5-0.5B-Instruct"
+    )
+
+
+@st.cache_resource(show_spinner=False)
+def load_translation_model():
+
+    model_name = "facebook/mbart-large-50-many-to-many-mmt"
+
+    tokenizer = AutoTokenizer.from_pretrained(model_name)
+
+    model = AutoModelForSeq2SeqLM.from_pretrained(model_name)
+
+    model.eval()
+
+    return tokenizer, model
 
 
 # =========================================================
@@ -136,20 +162,12 @@ html, body, [class*="css"] {
     font-weight: 600;
 }
 
-.workspace-card {
-    background: #151e34;
-    border: 1px solid #293654;
-    border-radius: 18px;
-    padding: 25px;
-    margin-top: 15px;
-}
-
 .result-card {
     background: #18233c;
     border: 1px solid #39476a;
     border-radius: 16px;
     padding: 25px;
-    margin-top: 25px;
+    margin-top: 20px;
 }
 
 .result-heading {
@@ -164,13 +182,6 @@ html, body, [class*="css"] {
     font-size: 30px;
     font-weight: 800;
     color: #ffffff;
-}
-
-.info-card {
-    background: #151e34;
-    border: 1px solid #293654;
-    padding: 20px;
-    border-radius: 14px;
 }
 
 .stButton > button {
@@ -310,8 +321,8 @@ with col1:
 with col2:
     st.markdown("""
     <div class="metric-card">
-        <div class="metric-value">02</div>
-        <div class="metric-label">IMPLEMENTED PIPELINES</div>
+        <div class="metric-value">04</div>
+        <div class="metric-label">IMPLEMENTED AI FEATURES</div>
     </div>
     """, unsafe_allow_html=True)
 
@@ -338,7 +349,12 @@ st.markdown(
     unsafe_allow_html=True
 )
 
+
 with st.container(border=True):
+
+    # -----------------------------------------------------
+    # SENTIMENT ANALYSIS
+    # -----------------------------------------------------
 
     if task == "Sentiment Analysis":
 
@@ -398,6 +414,10 @@ with st.container(border=True):
                     st.error("Unable to execute the sentiment model.")
                     st.code(str(e))
 
+
+    # -----------------------------------------------------
+    # ZERO-SHOT CLASSIFICATION
+    # -----------------------------------------------------
 
     elif task == "Zero-shot Classification":
 
@@ -492,49 +512,201 @@ with st.container(border=True):
                         st.code(str(e))
 
 
+    # -----------------------------------------------------
+    # TEXT SUMMARIZATION
+    # -----------------------------------------------------
+
     elif task == "Text Summarization":
 
         st.subheader("📝 Text Summarization")
 
         st.write(
-            "Generate a shorter version of long text while retaining its important information."
+            "Generate a concise summary while preserving the important information."
         )
 
-        st.text_area(
+        user_text = st.text_area(
             "Enter your text",
-            placeholder="Paste a paragraph or article here...",
-            height=160,
+            placeholder="Paste a long paragraph or article here...",
+            height=180,
             key="summary_input"
         )
 
-        st.info(
-            "This pipeline is planned for the next development stage."
-        )
+        if st.button("⚡ Generate Summary", key="summary_button"):
 
+            if not user_text.strip():
+                st.warning("Please enter some text first.")
+
+            elif len(user_text.split()) < 30:
+                st.warning("Please enter a longer text (at least 30 words).")
+
+            else:
+                try:
+                    with st.spinner("Loading Qwen AI and generating summary..."):
+
+                        model = load_summarization_model()
+
+                        messages = [
+                            {
+                                "role": "system",
+                                "content": (
+                                    "You are an expert text summarizer. "
+                                    "Summarize the provided text clearly and "
+                                    "concisely. Preserve all important information "
+                                    "and do not introduce facts that are not present."
+                                )
+                            },
+                            {
+                                "role": "user",
+                                "content": f"Summarize this text:\n\n{user_text}"
+                            }
+                        ]
+
+                        result = model(
+                            messages,
+                            max_new_tokens=150,
+                            do_sample=False
+                        )
+
+                        generated = result[0]["generated_text"]
+
+                        if isinstance(generated, list):
+                            summary = generated[-1]["content"]
+                        else:
+                            summary = generated
+
+                    st.success("Summary generated successfully!")
+
+                    st.markdown("### Generated Summary")
+
+                    st.markdown("""
+                    <div class="result-card">
+                        <div class="result-heading">AI GENERATED SUMMARY</div>
+                    </div>
+                    """, unsafe_allow_html=True)
+
+                    st.write(summary)
+
+                    with st.expander("Model Information"):
+                        st.write("Model: Qwen2.5-0.5B-Instruct")
+                        st.write("Task: Text Summarization")
+                        st.write("Pipeline: Text Generation")
+                        st.write("Framework: PyTorch")
+                        st.write("Library: Hugging Face Transformers")
+
+                except Exception as e:
+                    st.error("Unable to generate the summary.")
+                    st.code(str(e))
+
+
+    # -----------------------------------------------------
+    # MULTILINGUAL TRANSLATION
+    # -----------------------------------------------------
 
     elif task == "Multilingual Translation":
 
         st.subheader("🌍 Multilingual Translation")
 
         st.write(
-            "Translate text between multiple languages using pretrained language models."
+            "Translate text between multiple languages using Facebook mBART-50."
         )
 
-        st.text_area(
+        language_codes = {
+            "English": "en_XX",
+            "Hindi": "hi_IN",
+            "French": "fr_XX",
+            "Spanish": "es_XX",
+            "German": "de_DE"
+        }
+
+        source_language = st.selectbox(
+            "Source Language",
+            list(language_codes.keys()),
+            index=0,
+            key="source_language"
+        )
+
+        target_language = st.selectbox(
+            "Target Language",
+            list(language_codes.keys()),
+            index=1,
+            key="target_language"
+        )
+
+        user_text = st.text_area(
             "Enter your text",
             placeholder="Enter the text you want to translate...",
-            height=130,
+            height=150,
             key="translation_input"
         )
 
-        st.selectbox(
-            "Target Language",
-            ["Hindi", "French", "Spanish", "German", "English"]
-        )
+        if st.button("🌍 Translate Text", key="translation_button"):
 
-        st.info(
-            "This pipeline is planned for the next development stage."
-        )
+            if not user_text.strip():
+
+                st.warning("Please enter some text first.")
+
+            elif source_language == target_language:
+
+                st.warning("Please select two different languages.")
+
+            else:
+
+                try:
+
+                    with st.spinner("Loading mBART-50 and translating..."):
+
+                        tokenizer, model = load_translation_model()
+
+                        tokenizer.src_lang = language_codes[source_language]
+
+                        inputs = tokenizer(
+                            user_text,
+                            return_tensors="pt",
+                            truncation=True,
+                            max_length=512
+                        )
+
+                        target_code = language_codes[target_language]
+
+                        target_token_id = tokenizer.convert_tokens_to_ids(
+                            target_code
+                        )
+
+                        with torch.no_grad():
+
+                            translated_tokens = model.generate(
+                                **inputs,
+                                forced_bos_token_id=target_token_id,
+                                max_new_tokens=150
+                            )
+
+                        translation = tokenizer.batch_decode(
+                            translated_tokens,
+                            skip_special_tokens=True
+                        )[0]
+
+                    st.success("Translation completed successfully!")
+
+                    st.markdown("### Translated Text")
+
+                    st.markdown("""
+                    <div class="result-card">
+                        <div class="result-heading">TRANSLATION RESULT</div>
+                    </div>
+                    """, unsafe_allow_html=True)
+
+                    st.write(translation)
+
+                    with st.expander("Model Information"):
+                        st.write("Model: Facebook mBART-50")
+                        st.write("Task: Multilingual Translation")
+                        st.write("Framework: PyTorch")
+                        st.write("Library: Hugging Face Transformers")
+
+                except Exception as e:
+
+                    st.error("Unable to translate the text.")
+                    st.code(str(e))
 
 
 # =========================================================
