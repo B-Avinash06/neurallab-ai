@@ -1,12 +1,12 @@
 
 import streamlit as st
 import torch
+import html
 from transformers import (
     pipeline,
     AutoTokenizer,
     AutoModelForSeq2SeqLM
 )
-
 
 # =========================================================
 # 1. PAGE CONFIGURATION
@@ -18,7 +18,6 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
-
 
 # =========================================================
 # 2. MODEL LOADERS
@@ -50,181 +49,551 @@ def load_summarization_model():
 
 @st.cache_resource(show_spinner=False)
 def load_translation_model():
-
-    model_name = "facebook/mbart-large-50-many-to-many-mmt"
-
-    tokenizer = AutoTokenizer.from_pretrained(model_name)
-
-    model = AutoModelForSeq2SeqLM.from_pretrained(model_name)
-
+    name = "facebook/mbart-large-50-many-to-many-mmt"
+    tokenizer = AutoTokenizer.from_pretrained(name)
+    model = AutoModelForSeq2SeqLM.from_pretrained(name)
     model.eval()
-
     return tokenizer, model
 
 
 # =========================================================
-# 3. CUSTOM CSS
+# 3. SESSION STATE
+# =========================================================
+
+PAGES = [
+    "Overview",
+    "Sentiment Analysis",
+    "Zero-shot Classification",
+    "Text Summarization",
+    "Multilingual Translation"
+]
+
+if "selected_task" not in st.session_state:
+    st.session_state.selected_task = "Overview"
+
+if "sentiment_result" not in st.session_state:
+    st.session_state.sentiment_result = None
+
+if "zero_result" not in st.session_state:
+    st.session_state.zero_result = None
+
+if "summary_result" not in st.session_state:
+    st.session_state.summary_result = None
+
+if "translation_result" not in st.session_state:
+    st.session_state.translation_result = None
+
+
+# =========================================================
+# 4. DESIGN SYSTEM
 # =========================================================
 
 st.markdown("""
 <style>
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
+
+:root {
+    --background: #f5f7fb;
+    --surface: #ffffff;
+    --surface-soft: #f8f9fd;
+    --border: #e8ebf2;
+    --text: #172033;
+    --muted: #788397;
+    --accent: #6558d9;
+    --accent-light: #eeecff;
+    --sidebar: #111827;
+}
 
 html, body, [class*="css"] {
-    font-family: 'Inter', sans-serif;
+    font-family: 'DM Sans', sans-serif;
 }
 
 .stApp {
-    background: #080d1b;
-    color: #f5f7ff;
+    background: var(--background);
+    color: var(--text);
 }
 
-[data-testid="stSidebar"] {
-    background: #11182b;
-    border-right: 1px solid #26314b;
-}
-
-[data-testid="stSidebar"] * {
-    color: #e5eaff;
+[data-testid="stHeader"] {
+    background: transparent;
 }
 
 .block-container {
-    padding-top: 2rem;
-    padding-bottom: 3rem;
-    max-width: 1450px;
+    max-width: 1350px;
+    padding-top: 2.2rem;
+    padding-bottom: 4rem;
 }
 
-.hero-card {
-    background: linear-gradient(120deg, #202b59, #42266e);
-    border: 1px solid #51458b;
-    border-radius: 22px;
-    padding: 48px 45px;
-    margin-bottom: 32px;
-    box-shadow: 0 12px 35px rgba(0,0,0,0.2);
+/* SIDEBAR */
+
+[data-testid="stSidebar"] {
+    background: var(--sidebar);
+    border-right: 1px solid #263044;
 }
 
-.hero-tag {
-    color: #c4b5fd;
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 2px;
-    margin-bottom: 20px;
+[data-testid="stSidebar"] > div:first-child {
+    padding: 1.5rem 1rem;
 }
 
-.hero-card h1 {
-    font-size: 42px;
-    font-weight: 800;
-    color: white;
-    margin: 0 0 14px 0;
+[data-testid="stSidebar"] * {
+    color: #e5eaf4;
 }
 
-.hero-card p {
-    font-size: 16px;
-    line-height: 1.8;
-    color: #d5d9f5;
-    margin: 0;
+.brand {
+    padding: 12px 10px 28px;
 }
 
-.section-title {
-    font-size: 23px;
-    font-weight: 750;
-    color: #f5f7ff;
-    margin-top: 25px;
-    margin-bottom: 5px;
-}
-
-.section-subtitle {
-    color: #9ba9c9;
-    font-size: 13px;
-    margin-bottom: 22px;
-}
-
-.metric-card {
-    background: #151e34;
-    border: 1px solid #293654;
-    padding: 24px;
-    border-radius: 17px;
-    min-height: 125px;
-}
-
-.metric-value {
-    font-size: 27px;
-    font-weight: 800;
-    color: #a78bfa;
-    margin-bottom: 12px;
-}
-
-.metric-label {
-    font-size: 11px;
-    color: #9ba9c9;
-    letter-spacing: 1px;
-    font-weight: 600;
-}
-
-.result-card {
-    background: #18233c;
-    border: 1px solid #39476a;
-    border-radius: 16px;
-    padding: 25px;
-    margin-top: 20px;
-}
-
-.result-heading {
-    color: #a78bfa;
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: 1px;
+.brand-mark {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 43px;
+    height: 43px;
+    border-radius: 13px;
+    background: linear-gradient(135deg, #7669ed, #4b83e8);
+    font-size: 21px;
     margin-bottom: 15px;
 }
 
-.result-value {
-    font-size: 30px;
+.brand-name {
+    font-family: 'Manrope', sans-serif;
+    font-size: 24px;
     font-weight: 800;
-    color: #ffffff;
+    letter-spacing: -1px;
+    color: white;
 }
 
-.stButton > button {
-    background: linear-gradient(90deg, #7656e8, #9b5de5);
-    color: white;
-    border: none;
-    border-radius: 10px;
-    padding: 12px 25px;
+.brand-sub {
+    font-size: 9px;
+    letter-spacing: 1.7px;
+    color: #8591a8;
+    margin-top: 5px;
+}
+
+.sidebar-section {
+    font-size: 9px;
     font-weight: 700;
-    width: 100%;
-    transition: 0.2s;
+    letter-spacing: 1.7px;
+    color: #8490a6;
+    margin: 15px 0 12px 8px;
 }
 
-.stButton > button:hover {
-    background: linear-gradient(90deg, #6243d4, #8545d2);
-    border: none;
-    color: white;
-    transform: translateY(-2px);
+/* Navigation */
+
+[data-testid="stSidebar"] [data-testid="stRadio"] > div {
+    gap: 5px;
 }
+
+[data-testid="stSidebar"] [data-testid="stRadio"] label {
+    border-radius: 9px;
+    padding: 9px 10px;
+    transition: background 0.2s ease;
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] label:hover {
+    background: #222d41;
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] label p {
+    font-size: 12px;
+    font-weight: 500;
+}
+
+/* MAIN TYPOGRAPHY */
+
+.page-kicker {
+    color: var(--accent);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.8px;
+    margin-bottom: 10px;
+}
+
+.page-title {
+    font-family: 'Manrope', sans-serif;
+    font-size: clamp(27px, 3vw, 36px);
+    font-weight: 800;
+    letter-spacing: -1.6px;
+    color: #172033;
+    line-height: 1.2;
+    margin-bottom: 9px;
+}
+
+.page-description {
+    color: #788397;
+    font-size: 13px;
+    line-height: 1.8;
+    max-width: 720px;
+}
+
+.section-title {
+    font-family: 'Manrope', sans-serif;
+    font-size: 19px;
+    font-weight: 800;
+    color: #192238;
+    letter-spacing: -0.5px;
+    margin: 30px 0 5px;
+}
+
+.section-description {
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 17px;
+}
+
+/* OVERVIEW HERO */
+
+.hero {
+    background: #171d32;
+    border-radius: 17px;
+    padding: 37px 38px;
+    position: relative;
+    overflow: hidden;
+    margin-bottom: 28px;
+}
+
+.hero:after {
+    content: "";
+    position: absolute;
+    width: 250px;
+    height: 250px;
+    border: 1px solid rgba(255,255,255,0.09);
+    border-radius: 50%;
+    right: -80px;
+    top: -120px;
+    box-shadow:
+        0 0 0 30px rgba(255,255,255,0.025),
+        0 0 0 60px rgba(255,255,255,0.02);
+}
+
+.hero-label {
+    color: #bcb4ff;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.8px;
+    margin-bottom: 17px;
+}
+
+.hero-title {
+    font-family: 'Manrope', sans-serif;
+    font-size: clamp(29px, 4vw, 43px);
+    font-weight: 800;
+    letter-spacing: -1.7px;
+    line-height: 1.2;
+    color: white;
+    margin-bottom: 13px;
+}
+
+.hero-description {
+    color: #b7c0d1;
+    font-size: 13px;
+    line-height: 1.8;
+    max-width: 610px;
+}
+
+.hero-status {
+    display: inline-block;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 7px;
+    padding: 7px 11px;
+    margin-top: 22px;
+    color: #d7d2ff;
+    font-size: 10px;
+    font-weight: 600;
+}
+
+/* STATISTICS */
+
+.stat-card {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 19px;
+    min-height: 112px;
+}
+
+.stat-label {
+    color: #8490a3;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+}
+
+.stat-value {
+    font-family: 'Manrope', sans-serif;
+    color: #202b42;
+    font-size: 26px;
+    font-weight: 800;
+    margin-top: 12px;
+}
+
+/* FEATURE CARDS */
+
+.feature-card {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 21px;
+    min-height: 158px;
+    transition: all 0.2s ease;
+}
+
+.feature-card:hover {
+    border-color: #c9c3ff;
+    box-shadow: 0 7px 22px rgba(31, 39, 70, 0.05);
+}
+
+.feature-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 39px;
+    height: 39px;
+    border-radius: 10px;
+    background: #f0efff;
+    font-size: 19px;
+    margin-bottom: 14px;
+}
+
+.feature-title {
+    font-family: 'Manrope', sans-serif;
+    font-size: 14px;
+    font-weight: 800;
+    color: #202a40;
+    margin-bottom: 7px;
+}
+
+.feature-description {
+    color: #8490a3;
+    font-size: 11px;
+    line-height: 1.7;
+}
+
+/* WORKSPACE HEADER */
+
+.workspace-top {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    margin: 22px 0 24px;
+}
+
+.workspace-icon {
+    width: 48px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #eeecff;
+    color: #6558d9;
+    border-radius: 12px;
+    font-size: 22px;
+    flex-shrink: 0;
+}
+
+.workspace-name {
+    font-family: 'Manrope', sans-serif;
+    font-size: 23px;
+    font-weight: 800;
+    color: #192238;
+    letter-spacing: -0.7px;
+}
+
+.workspace-description {
+    color: #7e899c;
+    font-size: 11px;
+    margin-top: 4px;
+}
+
+.model-pill {
+    display: inline-block;
+    background: #eeecff;
+    color: #6558d9;
+    border: 1px solid #e1ddff;
+    border-radius: 6px;
+    padding: 6px 9px;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.7px;
+    margin-top: 12px;
+}
+
+/* INPUT AND OUTPUT */
+
+.content-panel {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 22px;
+}
+
+.panel-title {
+    font-family: 'Manrope', sans-serif;
+    font-size: 14px;
+    font-weight: 800;
+    color: #202a40;
+    margin-bottom: 5px;
+}
+
+.panel-description {
+    color: #8a95a7;
+    font-size: 11px;
+    line-height: 1.6;
+    margin-bottom: 17px;
+}
+
+.result-panel {
+    background: #ffffff;
+    border: 1px solid #dedcf8;
+    border-left: 3px solid #7669e8;
+    border-radius: 12px;
+    padding: 22px;
+    margin: 10px 0 16px;
+}
+
+.result-label {
+    color: #7669e8;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    margin-bottom: 12px;
+}
+
+.result-value {
+    font-family: 'Manrope', sans-serif;
+    font-size: 24px;
+    font-weight: 800;
+    color: #202a40;
+    overflow-wrap: anywhere;
+}
+
+.result-caption {
+    color: #8792a4;
+    font-size: 11px;
+    margin-top: 8px;
+}
+
+/* FORM INPUTS */
 
 .stTextArea textarea,
 .stTextInput input {
-    background: #0d1528 !important;
-    color: white !important;
-    border: 1px solid #34415e !important;
-    border-radius: 10px !important;
+    background: #fbfcfe !important;
+    color: #202a40 !important;
+    border: 1px solid #e1e5ee !important;
+    border-radius: 9px !important;
+    font-size: 13px !important;
 }
 
 .stTextArea textarea:focus,
 .stTextInput input:focus {
-    border-color: #9875f5 !important;
-    box-shadow: 0 0 0 1px #9875f5 !important;
+    border-color: #8b80e9 !important;
+    box-shadow: 0 0 0 1px #8b80e9 !important;
+}
+
+.stTextArea textarea::placeholder,
+.stTextInput input::placeholder {
+    color: #a4adbb !important;
+}
+
+.stSelectbox > div > div {
+    background: #fbfcfe !important;
+    border-color: #e1e5ee !important;
+    border-radius: 9px !important;
+}
+
+/* BUTTONS */
+
+.stButton > button {
+    background: #6558d9;
+    color: white;
+    border: 1px solid #6558d9;
+    border-radius: 9px;
+    min-height: 42px;
+    font-size: 12px;
+    font-weight: 700;
+    transition: all 0.2s ease;
+}
+
+.stButton > button:hover {
+    background: #5145c1;
+    color: white;
+    border-color: #5145c1;
+    box-shadow: 0 5px 14px rgba(101, 88, 217, 0.2);
+}
+
+.stDownloadButton > button {
+    background: white;
+    color: #6558d9;
+    border: 1px solid #dcd9fa;
+    border-radius: 9px;
+    font-weight: 700;
+}
+
+.stDownloadButton > button:hover {
+    color: #5145c1;
+    border-color: #a8a0ef;
 }
 
 .stProgress > div > div > div > div {
-    background: #9875f5;
+    background: #7165df;
 }
 
+/* METRICS AND EXPANDERS */
+
+[data-testid="stMetric"] {
+    background: #f8f9fd;
+    border: 1px solid #eaedf3;
+    border-radius: 10px;
+    padding: 12px;
+}
+
+[data-testid="stMetricLabel"] {
+    color: #7c8799 !important;
+    font-size: 11px !important;
+}
+
+[data-testid="stMetricValue"] {
+    color: #202a40 !important;
+}
+
+div[data-testid="stExpander"] {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+
+/* FOOTER */
+
 .footer {
+    border-top: 1px solid #e4e8ef;
+    padding-top: 19px;
+    margin-top: 55px;
     text-align: center;
-    color: #7785a5;
-    font-size: 12px;
-    padding: 35px 0 10px 0;
+    color: #929cad;
+    font-size: 10px;
+    line-height: 1.9;
+}
+
+/* MOBILE */
+
+@media (max-width: 768px) {
+    .block-container {
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+
+    .hero {
+        padding: 27px 23px;
+    }
+
+    .hero-title {
+        font-size: 30px;
+    }
+
+    .workspace-name {
+        font-size: 19px;
+    }
 }
 
 </style>
@@ -232,306 +601,509 @@ html, body, [class*="css"] {
 
 
 # =========================================================
-# 4. SIDEBAR
+# 5. REUSABLE COMPONENTS
+# =========================================================
+
+def page_heading(kicker, title, description):
+    st.markdown(f"""
+    <div class="page-kicker">{html.escape(kicker)}</div>
+    <div class="page-title">{html.escape(title)}</div>
+    <div class="page-description">{html.escape(description)}</div>
+    """, unsafe_allow_html=True)
+
+
+def workspace_header(icon, title, description, model):
+    st.markdown(f"""
+    <div class="workspace-top">
+        <div class="workspace-icon">{icon}</div>
+        <div>
+            <div class="workspace-name">{html.escape(title)}</div>
+            <div class="workspace-description">{html.escape(description)}</div>
+            <div class="model-pill">MODEL · {html.escape(model)}</div>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+
+def panel_heading(title, description):
+    st.markdown(f"""
+    <div class="panel-title">{html.escape(title)}</div>
+    <div class="panel-description">{html.escape(description)}</div>
+    """, unsafe_allow_html=True)
+
+
+def show_result(label, value, caption=""):
+    st.markdown(f"""
+    <div class="result-panel">
+        <div class="result-label">{html.escape(label)}</div>
+        <div class="result-value">{html.escape(str(value))}</div>
+        <div class="result-caption">{html.escape(caption)}</div>
+    </div>
+    """, unsafe_allow_html=True)
+
+
+def model_information(model, task_name):
+    with st.expander("Model details"):
+        st.write(f"**Model:** {model}")
+        st.write(f"**Task:** {task_name}")
+        st.write("**Framework:** PyTorch")
+        st.write("**Library:** Hugging Face Transformers")
+
+
+def footer():
+    st.markdown("""
+    <div class="footer">
+        <strong>NEURALLAB · AI TEXT INTELLIGENCE STUDIO</strong><br>
+        Built with Python, PyTorch and Hugging Face Transformers.
+    </div>
+    """, unsafe_allow_html=True)
+
+
+# =========================================================
+# 6. SIDEBAR
 # =========================================================
 
 with st.sidebar:
 
     st.markdown("""
-    <div style="padding: 20px 0 25px 0;">
-        <h2 style="margin-bottom:0;">🧠 NeuralLab</h2>
-        <p style="color:#8999bd; font-size:11px; letter-spacing:1px;">
-            AI TEXT INTELLIGENCE STUDIO
-        </p>
+    <div class="brand">
+        <div class="brand-mark">🧠</div>
+        <div class="brand-name">NeuralLab</div>
+        <div class="brand-sub">AI TEXT INTELLIGENCE STUDIO</div>
     </div>
     """, unsafe_allow_html=True)
 
-    st.divider()
+    st.markdown(
+        '<div class="sidebar-section">WORKSPACE</div>',
+        unsafe_allow_html=True
+    )
 
-    st.markdown("### WORKSPACE")
+    current_index = PAGES.index(st.session_state.selected_task)
 
     task = st.radio(
-        "Select AI Task",
-        [
-            "Sentiment Analysis",
-            "Zero-shot Classification",
-            "Text Summarization",
-            "Multilingual Translation"
-        ],
+        "Navigation",
+        PAGES,
+        index=current_index,
         label_visibility="collapsed"
     )
 
-    st.divider()
+    st.session_state.selected_task = task
 
-    st.markdown("### PLATFORM")
+    st.markdown(
+        '<div class="sidebar-section">TECHNOLOGY STACK</div>',
+        unsafe_allow_html=True
+    )
 
     st.markdown("""
-    ⚡ Hugging Face Transformers
-
-    🔥 PyTorch Engine
-
-    💻 Local Execution
-    """)
-
-    st.divider()
-
-    st.caption("NeuralLab v1.0")
-
-
-# =========================================================
-# 5. HERO SECTION
-# =========================================================
-
-st.markdown("""
-<div class="hero-card">
-    <div class="hero-tag">✦ AI EXPERIMENTATION WORKSPACE</div>
-    <h1>Intelligence starts here.</h1>
-    <p>
-        Explore powerful Natural Language Processing models.<br>
-        Analyze, classify and understand text using pretrained AI.
-    </p>
-</div>
-""", unsafe_allow_html=True)
-
-
-# =========================================================
-# 6. DASHBOARD OVERVIEW
-# =========================================================
-
-st.markdown(
-    '<div class="section-title">Workspace Overview</div>',
-    unsafe_allow_html=True
-)
-
-st.markdown(
-    '<div class="section-subtitle">Your AI experimentation environment at a glance.</div>',
-    unsafe_allow_html=True
-)
-
-col1, col2, col3 = st.columns(3)
-
-with col1:
-    st.markdown("""
-    <div class="metric-card">
-        <div class="metric-value">04</div>
-        <div class="metric-label">AVAILABLE AI TASKS</div>
+    <div style="
+        background:#1b2638;
+        border:1px solid #2a374b;
+        border-radius:10px;
+        padding:13px;
+        font-size:11px;
+        line-height:2.4;
+        color:#bdc7d8;">
+        ⚡ &nbsp; Hugging Face<br>
+        🔥 &nbsp; PyTorch<br>
+        🐍 &nbsp; Python<br>
+        ◈ &nbsp; Streamlit
     </div>
     """, unsafe_allow_html=True)
 
-with col2:
+    st.markdown("<br><br>", unsafe_allow_html=True)
+    st.caption("NEURALLAB · VERSION 1.0")
+    st.caption("AI exploration workspace")
+
+
+# =========================================================
+# 7. OVERVIEW
+# =========================================================
+
+if task == "Overview":
+
     st.markdown("""
-    <div class="metric-card">
-        <div class="metric-value">04</div>
-        <div class="metric-label">IMPLEMENTED AI FEATURES</div>
+    <div class="hero">
+        <div class="hero-label">NEURALLAB / AI WORKSPACE</div>
+        <div class="hero-title">
+            Intelligence begins<br>with language.
+        </div>
+        <div class="hero-description">
+            A focused environment for exploring natural language
+            processing with modern transformer models. Analyze,
+            classify, summarize and translate text in one place.
+        </div>
+        <div class="hero-status">● &nbsp; FOUR AI TOOLS AVAILABLE</div>
     </div>
     """, unsafe_allow_html=True)
 
-with col3:
+    st.markdown(
+        '<div class="section-title">Your workspace</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="section-description">An overview of the tools and technologies available.</div>',
+        unsafe_allow_html=True
+    )
+
+    a, b, c = st.columns(3)
+
+    with a:
+        st.markdown("""
+        <div class="stat-card">
+            <div class="stat-label">AI CAPABILITIES</div>
+            <div class="stat-value">04</div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    with b:
+        st.markdown("""
+        <div class="stat-card">
+            <div class="stat-label">TRANSFORMER MODELS</div>
+            <div class="stat-value">04</div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    with c:
+        st.markdown("""
+        <div class="stat-card">
+            <div class="stat-label">CORE FRAMEWORK</div>
+            <div class="stat-value" style="font-size:23px;">PyTorch</div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    st.markdown(
+        '<div class="section-title">Explore capabilities</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="section-description">Select a workspace to start working with text.</div>',
+        unsafe_allow_html=True
+    )
+
+    features = [
+        (
+            "💬",
+            "Sentiment Analysis",
+            "Detect the emotional tone of a sentence, review or paragraph."
+        ),
+        (
+            "🎯",
+            "Zero-shot Classification",
+            "Classify text into categories you define without task-specific training."
+        ),
+        (
+            "📝",
+            "Text Summarization",
+            "Condense long passages into concise and meaningful summaries."
+        ),
+        (
+            "🌐",
+            "Multilingual Translation",
+            "Translate text between five supported languages."
+        )
+    ]
+
+    columns = st.columns(2, gap="medium")
+
+    for i, (icon, name, description) in enumerate(features):
+        with columns[i % 2]:
+
+            st.markdown(f"""
+            <div class="feature-card">
+                <div class="feature-icon">{icon}</div>
+                <div class="feature-title">{name}</div>
+                <div class="feature-description">{description}</div>
+            </div>
+            """, unsafe_allow_html=True)
+
+            if st.button(
+                f"Open workspace →",
+                key=f"feature_{i}",
+                use_container_width=True
+            ):
+                st.session_state.selected_task = name
+                st.rerun()
+
+            st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
+
+    st.markdown(
+        '<div class="section-title">Technology behind NeuralLab</div>',
+        unsafe_allow_html=True
+    )
+
     st.markdown("""
-    <div class="metric-card">
-        <div class="metric-value">LOCAL</div>
-        <div class="metric-label">EXECUTION ENVIRONMENT</div>
+    <div class="content-panel">
+        <div class="panel-title">Powered by pretrained transformer architectures</div>
+        <div class="panel-description">
+            NeuralLab uses established models from the Hugging Face ecosystem.
+        </div>
+        <div style="font-size:12px;color:#667287;line-height:2;">
+            DistilBERT &nbsp; · &nbsp; DistilBART &nbsp; · &nbsp;
+            Qwen 2.5 &nbsp; · &nbsp; Facebook mBART-50
+        </div>
     </div>
     """, unsafe_allow_html=True)
 
 
 # =========================================================
-# 7. AI WORKSPACE
+# 8. SENTIMENT ANALYSIS
 # =========================================================
 
-st.markdown(
-    '<div class="section-title">AI Workspace</div>',
-    unsafe_allow_html=True
-)
+elif task == "Sentiment Analysis":
 
-st.markdown(
-    '<div class="section-subtitle">Select a task and provide your input to begin.</div>',
-    unsafe_allow_html=True
-)
+    page_heading(
+        "NLP TOOL / 01",
+        "Sentiment Analysis",
+        "Understand the emotional tone of your text using a pretrained transformer model."
+    )
 
+    workspace_header(
+        "💬",
+        "Sentiment workspace",
+        "Enter text to identify its sentiment.",
+        "DISTILBERT"
+    )
 
-with st.container(border=True):
+    left, right = st.columns([1.1, 0.9], gap="large")
 
-    # -----------------------------------------------------
-    # SENTIMENT ANALYSIS
-    # -----------------------------------------------------
+    with left:
 
-    if task == "Sentiment Analysis":
+        with st.container(border=True):
 
-        st.subheader("💬 Sentiment Analysis")
+            panel_heading(
+                "Input text",
+                "Enter a sentence, customer review or paragraph."
+            )
 
-        st.write(
-            "Determine whether a given sentence expresses a positive or negative sentiment."
+            user_text = st.text_area(
+                "Input",
+                placeholder="I absolutely love learning artificial intelligence. It is exciting and has a bright future.",
+                height=220,
+                key="sentiment_input",
+                label_visibility="collapsed"
+            )
+
+            st.caption(f"{len(user_text.split())} words")
+
+            if st.button(
+                "Analyze sentiment →",
+                key="sentiment_button",
+                use_container_width=True
+            ):
+
+                if not user_text.strip():
+                    st.warning("Please enter some text first.")
+                else:
+                    try:
+                        with st.spinner("Analyzing sentiment..."):
+                            model = load_sentiment_model()
+                            result = model(user_text)[0]
+
+                        st.session_state.sentiment_result = result
+
+                    except Exception as e:
+                        st.error("Unable to execute the sentiment model.")
+                        st.code(str(e))
+
+    with right:
+
+        panel_heading(
+            "Analysis output",
+            "Your prediction and model confidence."
         )
 
-        user_text = st.text_area(
-            "Enter your text",
-            placeholder="Example: I really enjoyed learning artificial intelligence today!",
-            height=150,
-            key="sentiment_input"
-        )
+        result = st.session_state.sentiment_result
 
-        if st.button("⚡ Execute AI Pipeline", key="sentiment_button"):
+        if result:
 
-            if not user_text.strip():
-                st.warning("Please enter some text first.")
+            show_result(
+                "PREDICTED SENTIMENT",
+                result["label"],
+                "DistilBERT classification result"
+            )
 
-            else:
-                try:
-                    with st.spinner("Analyzing sentiment using DistilBERT..."):
+            st.markdown("**Model confidence**")
+            st.progress(float(result["score"]))
 
-                        model = load_sentiment_model()
-                        result = model(user_text)[0]
+            st.metric(
+                "Confidence score",
+                f'{result["score"] * 100:.2f}%'
+            )
 
-                    label = result["label"]
-                    score = result["score"]
+            model_information("DistilBERT", "Sentiment Analysis")
 
-                    st.success("Analysis completed successfully!")
-
-                    st.markdown("""
-                    <div class="result-card">
-                        <div class="result-heading">PREDICTION RESULT</div>
-                    """, unsafe_allow_html=True)
-
-                    st.markdown(
-                        f'<div class="result-value">{label}</div>',
-                        unsafe_allow_html=True
-                    )
-
-                    st.progress(float(score))
-
-                    st.write(f"Confidence Score: **{score * 100:.2f}%**")
-
-                    st.markdown("</div>", unsafe_allow_html=True)
-
-                    with st.expander("Model Information"):
-                        st.write("Model: DistilBERT")
-                        st.write("Task: Sentiment Analysis")
-                        st.write("Framework: PyTorch")
-                        st.write("Library: Hugging Face Transformers")
-
-                except Exception as e:
-                    st.error("Unable to execute the sentiment model.")
-                    st.code(str(e))
+        else:
+            st.info("Your analysis result will appear here after submission.")
 
 
-    # -----------------------------------------------------
-    # ZERO-SHOT CLASSIFICATION
-    # -----------------------------------------------------
+# =========================================================
+# 9. ZERO-SHOT CLASSIFICATION
+# =========================================================
 
-    elif task == "Zero-shot Classification":
+elif task == "Zero-shot Classification":
 
-        st.subheader("🎯 Zero-shot Classification")
+    page_heading(
+        "NLP TOOL / 02",
+        "Zero-shot Classification",
+        "Organize text into your own categories without training a custom classifier."
+    )
 
-        st.write(
-            "Classify text into user-defined categories without task-specific training."
-        )
+    workspace_header(
+        "🎯",
+        "Classification workspace",
+        "Provide text and candidate labels.",
+        "DISTILBART MNLI"
+    )
 
-        user_text = st.text_area(
-            "Enter your text",
-            placeholder="Example: India won the cricket world cup after an exciting final match.",
-            height=130,
-            key="zero_text"
-        )
+    left, right = st.columns([1.1, 0.9], gap="large")
 
-        categories = st.text_input(
-            "Candidate Categories",
-            placeholder="Sports, Politics, Technology, Education"
-        )
+    with left:
 
-        if st.button("⚡ Execute AI Pipeline", key="zero_button"):
+        with st.container(border=True):
 
-            if not user_text.strip():
-                st.warning("Please enter some text first.")
+            panel_heading(
+                "Classification input",
+                "Enter the content and the categories to evaluate."
+            )
 
-            elif not categories.strip():
-                st.warning("Please enter at least two categories.")
+            user_text = st.text_area(
+                "Input text",
+                placeholder="India won the cricket world cup after an exciting final match.",
+                height=160,
+                key="zero_text",
+                label_visibility="collapsed"
+            )
 
-            else:
+            categories = st.text_input(
+                "Candidate categories",
+                placeholder="Sports, Politics, Technology, Education"
+            )
 
-                candidate_labels = [
-                    item.strip()
-                    for item in categories.split(",")
-                    if item.strip()
-                ]
+            st.caption("Separate categories using commas.")
 
-                if len(candidate_labels) < 2:
-                    st.warning("Enter at least two categories.")
+            if st.button(
+                "Classify text →",
+                key="zero_button",
+                use_container_width=True
+            ):
 
-                elif len(set(candidate_labels)) != len(candidate_labels):
-                    st.warning("Please remove duplicate categories.")
+                if not user_text.strip():
+                    st.warning("Please enter some text first.")
+
+                elif not categories.strip():
+                    st.warning("Please enter at least two categories.")
 
                 else:
 
-                    try:
-                        with st.spinner("Classifying text using DistilBART..."):
+                    labels = [
+                        item.strip()
+                        for item in categories.split(",")
+                        if item.strip()
+                    ]
 
-                            model = load_zero_shot_model()
+                    if len(labels) < 2:
+                        st.warning("Enter at least two categories.")
 
-                            result = model(
-                                user_text,
-                                candidate_labels=candidate_labels
-                            )
+                    elif len(set(labels)) != len(labels):
+                        st.warning("Please remove duplicate categories.")
 
-                        st.success("Classification completed successfully!")
+                    else:
+                        try:
+                            with st.spinner("Classifying text..."):
+                                model = load_zero_shot_model()
 
-                        st.markdown("""
-                        <div class="result-card">
-                            <div class="result-heading">TOP PREDICTION</div>
-                        """, unsafe_allow_html=True)
+                                result = model(
+                                    user_text,
+                                    candidate_labels=labels
+                                )
 
-                        st.markdown(
-                            f'<div class="result-value">{result["labels"][0]}</div>',
-                            unsafe_allow_html=True
-                        )
+                            st.session_state.zero_result = result
 
-                        st.write(
-                            f'Confidence: **{result["scores"][0] * 100:.2f}%**'
-                        )
+                        except Exception as e:
+                            st.error("Unable to execute the classification model.")
+                            st.code(str(e))
 
-                        st.markdown("</div>", unsafe_allow_html=True)
+    with right:
 
-                        st.markdown("### Category Confidence")
+        panel_heading(
+            "Classification output",
+            "Categories ranked by model confidence."
+        )
 
-                        for label, score in zip(
-                            result["labels"],
-                            result["scores"]
-                        ):
+        result = st.session_state.zero_result
 
-                            st.write(f"**{label}** — {score * 100:.2f}%")
-                            st.progress(float(score))
+        if result:
 
-                        with st.expander("Model Information"):
-                            st.write("Model: DistilBART MNLI")
-                            st.write("Task: Zero-shot Classification")
-                            st.write("Framework: PyTorch")
-                            st.write("Library: Hugging Face Transformers")
+            show_result(
+                "TOP PREDICTION",
+                result["labels"][0],
+                "Highest scoring category"
+            )
 
-                    except Exception as e:
-                        st.error("Unable to execute the classification model.")
-                        st.code(str(e))
+            st.metric(
+                "Top confidence",
+                f'{result["scores"][0] * 100:.2f}%'
+            )
+
+            st.markdown("**All category scores**")
+
+            for label, score in zip(result["labels"], result["scores"]):
+                st.write(f"**{label}**")
+                st.progress(float(score))
+                st.caption(f"{score * 100:.2f}%")
+
+            model_information(
+                "DistilBART MNLI",
+                "Zero-shot Classification"
+            )
+
+        else:
+            st.info("Classification results will appear here.")
 
 
-    # -----------------------------------------------------
-    # TEXT SUMMARIZATION
-    # -----------------------------------------------------
+# =========================================================
+# 10. TEXT SUMMARIZATION
+# =========================================================
 
-    elif task == "Text Summarization":
+elif task == "Text Summarization":
 
-        st.subheader("📝 Text Summarization")
+    page_heading(
+        "NLP TOOL / 03",
+        "Text Summarization",
+        "Convert lengthy information into concise summaries while preserving important ideas."
+    )
 
-        st.write(
-            "Generate a concise summary while preserving the important information."
+    workspace_header(
+        "📝",
+        "Summarization workspace",
+        "Paste your source content below.",
+        "QWEN 2.5 · 0.5B"
+    )
+
+    with st.container(border=True):
+
+        panel_heading(
+            "Source content",
+            "Paste an article, paragraph or document excerpt."
         )
 
         user_text = st.text_area(
-            "Enter your text",
-            placeholder="Paste a long paragraph or article here...",
-            height=180,
-            key="summary_input"
+            "Source text",
+            placeholder="Paste your content here. NeuralLab will generate a concise summary...",
+            height=250,
+            key="summary_input",
+            label_visibility="collapsed"
         )
 
-        if st.button("⚡ Generate Summary", key="summary_button"):
+        st.caption(f"{len(user_text.split())} words")
+
+        if st.button(
+            "Generate summary →",
+            key="summary_button",
+            use_container_width=True
+        ):
 
             if not user_text.strip():
                 st.warning("Please enter some text first.")
@@ -541,7 +1113,7 @@ with st.container(border=True):
 
             else:
                 try:
-                    with st.spinner("Loading Qwen AI and generating summary..."):
+                    with st.spinner("Generating your summary..."):
 
                         model = load_summarization_model()
 
@@ -574,86 +1146,126 @@ with st.container(border=True):
                         else:
                             summary = generated
 
-                    st.success("Summary generated successfully!")
-
-                    st.markdown("### Generated Summary")
-
-                    st.markdown("""
-                    <div class="result-card">
-                        <div class="result-heading">AI GENERATED SUMMARY</div>
-                    </div>
-                    """, unsafe_allow_html=True)
-
-                    st.write(summary)
-
-                    with st.expander("Model Information"):
-                        st.write("Model: Qwen2.5-0.5B-Instruct")
-                        st.write("Task: Text Summarization")
-                        st.write("Pipeline: Text Generation")
-                        st.write("Framework: PyTorch")
-                        st.write("Library: Hugging Face Transformers")
+                    st.session_state.summary_result = summary
 
                 except Exception as e:
                     st.error("Unable to generate the summary.")
                     st.code(str(e))
 
+    summary = st.session_state.summary_result
 
-    # -----------------------------------------------------
-    # MULTILINGUAL TRANSLATION
-    # -----------------------------------------------------
+    if summary:
 
-    elif task == "Multilingual Translation":
-
-        st.subheader("🌍 Multilingual Translation")
-
-        st.write(
-            "Translate text between multiple languages using Facebook mBART-50."
+        st.markdown(
+            '<div class="section-title">Generated summary</div>',
+            unsafe_allow_html=True
         )
 
-        language_codes = {
-            "English": "en_XX",
-            "Hindi": "hi_IN",
-            "French": "fr_XX",
-            "Spanish": "es_XX",
-            "German": "de_DE"
-        }
-
-        source_language = st.selectbox(
-            "Source Language",
-            list(language_codes.keys()),
-            index=0,
-            key="source_language"
+        st.markdown(
+            '<div class="section-description">Your condensed content is ready.</div>',
+            unsafe_allow_html=True
         )
 
-        target_language = st.selectbox(
-            "Target Language",
-            list(language_codes.keys()),
-            index=1,
-            key="target_language"
+        with st.container(border=True):
+            st.markdown("**AI SUMMARY**")
+            st.write(summary)
+
+            st.download_button(
+                "Download summary ↓",
+                data=summary,
+                file_name="neurallab_summary.txt",
+                mime="text/plain",
+                use_container_width=True
+            )
+
+        model_information(
+            "Qwen2.5-0.5B-Instruct",
+            "Text Summarization"
+        )
+
+
+# =========================================================
+# 11. MULTILINGUAL TRANSLATION
+# =========================================================
+
+elif task == "Multilingual Translation":
+
+    page_heading(
+        "NLP TOOL / 04",
+        "Multilingual Translation",
+        "Translate content between supported languages using a multilingual transformer."
+    )
+
+    workspace_header(
+        "🌐",
+        "Translation workspace",
+        "Choose your languages and enter the content.",
+        "FACEBOOK MBART-50"
+    )
+
+    language_codes = {
+        "English": "en_XX",
+        "Hindi": "hi_IN",
+        "French": "fr_XX",
+        "Spanish": "es_XX",
+        "German": "de_DE"
+    }
+
+    with st.container(border=True):
+
+        panel_heading(
+            "Language configuration",
+            "Select the original language and the destination language."
+        )
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            source_language = st.selectbox(
+                "Translate from",
+                list(language_codes.keys()),
+                index=0,
+                key="source_language"
+            )
+
+        with col2:
+            target_language = st.selectbox(
+                "Translate to",
+                list(language_codes.keys()),
+                index=1,
+                key="target_language"
+            )
+
+        st.markdown("---")
+
+        panel_heading(
+            "Source text",
+            "Enter the text you want to translate."
         )
 
         user_text = st.text_area(
-            "Enter your text",
-            placeholder="Enter the text you want to translate...",
-            height=150,
-            key="translation_input"
+            "Translation input",
+            placeholder="Enter your text here...",
+            height=180,
+            key="translation_input",
+            label_visibility="collapsed"
         )
 
-        if st.button("🌍 Translate Text", key="translation_button"):
+        if st.button(
+            "Translate text →",
+            key="translation_button",
+            use_container_width=True
+        ):
 
             if not user_text.strip():
-
                 st.warning("Please enter some text first.")
 
             elif source_language == target_language:
-
                 st.warning("Please select two different languages.")
 
             else:
-
                 try:
-
-                    with st.spinner("Loading mBART-50 and translating..."):
+                    with st.spinner("Translating your content..."):
 
                         tokenizer, model = load_translation_model()
 
@@ -666,14 +1278,11 @@ with st.container(border=True):
                             max_length=512
                         )
 
-                        target_code = language_codes[target_language]
-
                         target_token_id = tokenizer.convert_tokens_to_ids(
-                            target_code
+                            language_codes[target_language]
                         )
 
                         with torch.no_grad():
-
                             translated_tokens = model.generate(
                                 **inputs,
                                 forced_bos_token_id=target_token_id,
@@ -685,38 +1294,47 @@ with st.container(border=True):
                             skip_special_tokens=True
                         )[0]
 
-                    st.success("Translation completed successfully!")
-
-                    st.markdown("### Translated Text")
-
-                    st.markdown("""
-                    <div class="result-card">
-                        <div class="result-heading">TRANSLATION RESULT</div>
-                    </div>
-                    """, unsafe_allow_html=True)
-
-                    st.write(translation)
-
-                    with st.expander("Model Information"):
-                        st.write("Model: Facebook mBART-50")
-                        st.write("Task: Multilingual Translation")
-                        st.write("Framework: PyTorch")
-                        st.write("Library: Hugging Face Transformers")
+                    st.session_state.translation_result = translation
 
                 except Exception as e:
-
                     st.error("Unable to translate the text.")
                     st.code(str(e))
 
+    translation = st.session_state.translation_result
+
+    if translation:
+
+        st.markdown(
+            '<div class="section-title">Translation result</div>',
+            unsafe_allow_html=True
+        )
+
+        st.markdown(
+            '<div class="section-description">Your translated content is ready.</div>',
+            unsafe_allow_html=True
+        )
+
+        with st.container(border=True):
+
+            st.markdown("**TRANSLATED TEXT**")
+            st.write(translation)
+
+            st.download_button(
+                "Download translation ↓",
+                data=translation,
+                file_name="neurallab_translation.txt",
+                mime="text/plain",
+                use_container_width=True
+            )
+
+        model_information(
+            "Facebook mBART-50",
+            "Multilingual Translation"
+        )
+
 
 # =========================================================
-# 8. FOOTER
+# 12. FOOTER
 # =========================================================
 
-st.markdown("""
-<div class="footer">
-    <p>NEURALLAB AI TEXT INTELLIGENCE STUDIO</p>
-    <p>Powered by Hugging Face Transformers & PyTorch</p>
-    <p>Built for learning, experimentation and innovation.</p>
-</div>
-""", unsafe_allow_html=True)
+footer()
